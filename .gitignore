@@ -3,4 +3,4 @@ node_modules/
 .wwebjs_cache/
 logs/
 .env
-estados_conversa.json
+.claude/
