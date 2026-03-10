@@ -375,6 +375,26 @@ function categorizarOpcional(op) {
     return '🔧 Acessórios';
 }
 
+// Aliases curtos que o vendedor pode digitar para filtrar por categoria
+const CAT_ALIASES = {
+    'DIVISORIA':  '🚪 Divisórias',
+    'DIVISORIAS': '🚪 Divisórias',
+    'ESTRUTURA':  '🏗️ Estrutura',
+    'ELETRICA':   '⚡ Elétrica',
+    'PINTURA':    '🎨 Pintura',
+    'ACESSORIOS': '🔧 Acessórios',
+};
+
+// Aplica filtro (alias de categoria OU palavras-chave livres) sobre a lista ordenada.
+function aplicarFiltroOpcionais(ordenados, filtro) {
+    if (!filtro) return ordenados;
+    const filtroUp = filtro.toUpperCase().trim();
+    const catNome  = CAT_ALIASES[filtroUp];
+    if (catNome) return ordenados.filter(op => categorizarOpcional(op) === catNome);
+    const palavras = filtroUp.split(/\s+/).filter(Boolean);
+    return ordenados.filter(op => palavras.every(p => op.nome.toUpperCase().includes(p)));
+}
+
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 // COMPATIBILIDADE OPCIONAIS ↔ PRODUTO (PISOS / GRUPOS SÉRIE)
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -492,34 +512,57 @@ function getOpcionaisOrdenados(produto, opcionaisJaSelecionados = []) {
     return CATS_OPCIONAIS.flatMap(cat => grupos[cat.nome]);
 }
 
-function getMenuOpcionaisNumerados(produto, opcionaisItems) {
-    // IDs dos itens já escolhidos pelo configurador — ocultos da lista manual
+// Menu de categorias — exibido ao entrar em orc_opcionais (sem filtro ativo).
+function getMenuOpcionaisCategoria(produto, opcionaisItems) {
     const fromConfigIds = new Set(opcionaisItems.filter(o => o.fromConfig).map(o => o.ploomesId));
-    const ordenados = getOpcionaisOrdenados(produto, opcionaisItems)
+    const todos = getOpcionaisOrdenados(produto, opcionaisItems)
         .filter(op => !fromConfigIds.has(op.ploomesId));
-    if (!produto || ordenados.length === 0)
+    if (!produto || todos.length === 0)
         return '_Nenhum opcional disponível para este produto._\n\nDigite *OK* para avançar.';
+
+    const contagem = {};
+    for (const cat of CATS_OPCIONAIS)
+        contagem[cat.nome] = todos.filter(op => categorizarOpcional(op) === cat.nome).length;
+    const manuais = opcionaisItems.filter(o => !o.fromConfig).length;
 
     let menu = `➕ *OPCIONAIS – ${produto.code}*\n`;
     menu += '─────────────────────────\n';
-    let globalIdx = 1;
+    menu += 'Digite uma *categoria* ou *palavra* para filtrar:\n\n';
     for (const cat of CATS_OPCIONAIS) {
-        const itens = ordenados.filter(op => categorizarOpcional(op) === cat.nome);
-        if (itens.length === 0) continue;
-        menu += `\n*${cat.nome}*\n`;
-        for (const op of itens) {
-            // Só marca ✅ itens adicionados manualmente (não fromConfig)
-            const sel = opcionaisItems.find(o => o.code === op.code && !o.fromConfig);
-            const status = sel ? `[✅ ${sel.qty}${op.unit}]` : '[ ]';
-            menu += ` ${globalIdx}. ${status} ${op.nome} (${op.unit})\n`;
-            globalIdx++;
-        }
+        if (contagem[cat.nome] > 0)
+            menu += `  ${cat.nome} _(${contagem[cat.nome]})_\n`;
+    }
+    menu += '\n_💡 Ou busque por palavra: PNEU, MICHELIN, LED, etc._\n';
+    menu += '─────────────────────────\n';
+    if (manuais > 0) menu += `✅ *${manuais} opcional(is) adicionado(s)*\n`;
+    menu += '*LISTA* → ver selecionados   *OK* → finalizar';
+    return menu;
+}
+
+// Menu de opcionais filtrados (por categoria ou palavra). filtro é obrigatório.
+function getMenuOpcionaisNumerados(produto, opcionaisItems, filtro) {
+    const fromConfigIds = new Set(opcionaisItems.filter(o => o.fromConfig).map(o => o.ploomesId));
+    const todos     = getOpcionaisOrdenados(produto, opcionaisItems)
+        .filter(op => !fromConfigIds.has(op.ploomesId));
+    const ordenados = aplicarFiltroOpcionais(todos, filtro);
+
+    if (!produto || ordenados.length === 0)
+        return `🔍 Nenhum resultado para "*${filtro}*".\n\nTente outra palavra ou *MENU* para ver categorias.`;
+
+    let menu = `➕ *OPCIONAIS – ${produto.code}*\n`;
+    menu += `🔍 *${filtro}* — ${ordenados.length} ite${ordenados.length === 1 ? 'm' : 'ns'}\n`;
+    menu += '─────────────────────────\n';
+    let globalIdx = 1;
+    for (const op of ordenados) {
+        const sel = opcionaisItems.find(o => o.code === op.code && !o.fromConfig);
+        const status = sel ? `[✅ ${sel.qty}${op.unit}]` : '[ ]';
+        menu += ` ${globalIdx}. ${status} ${op.nome} (${op.unit})\n`;
+        globalIdx++;
     }
     menu += '\n─────────────────────────\n';
-    menu += '*N* → add/remover   *NxQTD* → quantidade (ex: 3x2 ou 3x11.5)\n';
-    menu += '*-N* → remover   *N N N* ou *N,N,N* → vários itens\n';
-    menu += '_(decimal com ponto: 1x11.5 — use vírgula apenas para separar itens)_\n';
-    menu += '*LISTA* → ver selecionados   *OK* → avançar';
+    menu += '*N* → add/remover   *NxQTD* → qtd (ex: 3x2 ou 3x11.5)\n';
+    menu += '*-N* → remover   *N N N* → vários   _(decimal: 1x11.5)_\n';
+    menu += '*MENU* → categorias   *LISTA* → selecionados   *OK* → avançar';
     return menu;
 }
 
@@ -1341,8 +1384,8 @@ async function processarMensagem(chatID, msg) {
 
         case 'orc_serie': {
             if (up === 'OK') {
-                setEstado(chatID, { ...estado, status: 'orc_opcionais' });
-                return responder(chatID, getMenuOpcionaisNumerados(estado.produto, estado.opcionaisItems || []));
+                setEstado(chatID, { ...estado, status: 'orc_opcionais', opcionaisFilter: null });
+                return responder(chatID, getMenuOpcionaisCategoria(estado.produto, estado.opcionaisItems || []));
             }
             if (up.startsWith('REM ')) {
                 const idx = parseInt(up.replace('REM ', '').trim()) - 1;
@@ -1378,13 +1421,40 @@ async function processarMensagem(chatID, msg) {
                 );
             }
             if (up === 'LISTA') return responder(chatID, getMsgOpcionaisSelecionados(estado.opcionaisItems));
+            if (up === 'MENU') {
+                setEstado(chatID, { ...estado, opcionaisFilter: null });
+                return responder(chatID, getMenuOpcionaisCategoria(estado.produto, estado.opcionaisItems));
+            }
 
-            // Parser: "7", "7x2", "7x11.5", "-7", "7 11 20", "7,11,20", "7x2,11,21x3"
+            // ── Detecta se a entrada é comando numérico ou filtro/busca ──────────
             // Separador de itens: vírgula OU espaço | Decimal: ponto (.)
-            let novosOp = [...estado.opcionaisItems];
-            const ordenados = getOpcionaisOrdenados(estado.produto, novosOp);
-            let novaSerie = [...estado.serieItems];
-            const partes = corpo.trim().split(/[\s,]+/);
+            const partes = corpo.trim().split(/[\s,]+/).filter(Boolean);
+            const eComandoNumerico = partes.every(t => /^-?\d+(?:[xX]\d+(?:\.\d+)?)?$/.test(t));
+
+            if (!eComandoNumerico) {
+                // Trata como filtro de categoria ou busca por palavra-chave
+                const filtroNovo = corpo.trim().toUpperCase();
+                setEstado(chatID, { ...estado, opcionaisFilter: filtroNovo });
+                return responder(chatID, getMenuOpcionaisNumerados(estado.produto, estado.opcionaisItems, filtroNovo));
+            }
+
+            // ── Sem filtro ativo: pede que o vendedor escolha uma categoria ──────
+            const filtroAtivo = estado.opcionaisFilter ?? null;
+            if (!filtroAtivo) {
+                return responder(chatID,
+                    `⚠️ Escolha uma *categoria* ou busque por palavra antes de selecionar.\n\n` +
+                    getMenuOpcionaisCategoria(estado.produto, estado.opcionaisItems)
+                );
+            }
+
+            // ── Monta lista ativa (exclui fromConfig, aplica filtro) ─────────────
+            let novosOp    = [...estado.opcionaisItems];
+            let novaSerie  = [...estado.serieItems];
+            const fromConfigIds  = new Set(novosOp.filter(o => o.fromConfig).map(o => o.ploomesId));
+            const todosOrdenados = getOpcionaisOrdenados(estado.produto, novosOp)
+                .filter(op => !fromConfigIds.has(op.ploomesId));
+            const listaAtiva = aplicarFiltroOpcionais(todosOrdenados, filtroAtivo);
+
             let alterado = false;
             const msgs = [];
 
@@ -1395,8 +1465,8 @@ async function processarMensagem(chatID, msg) {
                 // "-N" → remover
                 if (/^-\d+$/.test(t)) {
                     const n = parseInt(t.slice(1));
-                    if (n < 1 || n > ordenados.length) { msgs.push(`❌ Item ${n} inválido`); continue; }
-                    const op = ordenados[n - 1];
+                    if (n < 1 || n > listaAtiva.length) { msgs.push(`❌ Item ${n} inválido`); continue; }
+                    const op = listaAtiva[n - 1];
                     const idx = novosOp.findIndex(o => o.code === op.code);
                     if (idx >= 0) { novosOp.splice(idx, 1); msgs.push(`🗑️ Removido: ${op.nome}`); alterado = true; }
                     else msgs.push(`⚠️ Item ${n} não estava selecionado`);
@@ -1410,8 +1480,8 @@ async function processarMensagem(chatID, msg) {
                 if (mQtd) {
                     const n   = parseInt(mQtd[1]);
                     const qtd = parseFloat(mQtd[2]);
-                    if (n < 1 || n > ordenados.length) { msgs.push(`❌ Item ${n} inválido`); continue; }
-                    const op = ordenados[n - 1];
+                    if (n < 1 || n > listaAtiva.length) { msgs.push(`❌ Item ${n} inválido`); continue; }
+                    const op = listaAtiva[n - 1];
                     // Unidades inteiras (UN): não aceita decimal
                     if (op.unit !== 'M' && !Number.isInteger(qtd)) {
                         msgs.push(`❌ Item ${n} usa ${op.unit} — use inteiro (ex: ${n}x${Math.round(qtd)})`);
@@ -1430,8 +1500,8 @@ async function processarMensagem(chatID, msg) {
                 // "N" → toggle
                 if (/^\d+$/.test(t)) {
                     const n = parseInt(t);
-                    if (n < 1 || n > ordenados.length) { msgs.push(`❌ Item ${n} inválido`); continue; }
-                    const op = ordenados[n - 1];
+                    if (n < 1 || n > listaAtiva.length) { msgs.push(`❌ Item ${n} inválido`); continue; }
+                    const op = listaAtiva[n - 1];
                     const idx = novosOp.findIndex(o => o.code === op.code);
                     if (idx >= 0) {
                         novosOp.splice(idx, 1);
@@ -1447,14 +1517,12 @@ async function processarMensagem(chatID, msg) {
                     alterado = true;
                     continue;
                 }
-
-                msgs.push(`❌ Comando não reconhecido: "${t}"`);
             }
 
             if (alterado) setEstado(chatID, { ...estado, serieItems: novaSerie, opcionaisItems: novosOp });
 
             const feedback = msgs.length > 0 ? msgs.join('\n') + '\n\n' : '';
-            return responder(chatID, feedback + getMenuOpcionaisNumerados(estado.produto, novosOp));
+            return responder(chatID, feedback + getMenuOpcionaisNumerados(estado.produto, novosOp, filtroAtivo));
         }
 
         // ═══════════════════════════════════════════════
