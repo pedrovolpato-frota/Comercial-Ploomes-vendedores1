@@ -493,7 +493,10 @@ function getOpcionaisOrdenados(produto, opcionaisJaSelecionados = []) {
 }
 
 function getMenuOpcionaisNumerados(produto, opcionaisItems) {
-    const ordenados = getOpcionaisOrdenados(produto, opcionaisItems);
+    // IDs dos itens já escolhidos pelo configurador — ocultos da lista manual
+    const fromConfigIds = new Set(opcionaisItems.filter(o => o.fromConfig).map(o => o.ploomesId));
+    const ordenados = getOpcionaisOrdenados(produto, opcionaisItems)
+        .filter(op => !fromConfigIds.has(op.ploomesId));
     if (!produto || ordenados.length === 0)
         return '_Nenhum opcional disponível para este produto._\n\nDigite *OK* para avançar.';
 
@@ -505,7 +508,8 @@ function getMenuOpcionaisNumerados(produto, opcionaisItems) {
         if (itens.length === 0) continue;
         menu += `\n*${cat.nome}*\n`;
         for (const op of itens) {
-            const sel = opcionaisItems.find(o => o.code === op.code);
+            // Só marca ✅ itens adicionados manualmente (não fromConfig)
+            const sel = opcionaisItems.find(o => o.code === op.code && !o.fromConfig);
             const status = sel ? `[✅ ${sel.qty}${op.unit}]` : '[ ]';
             menu += ` ${globalIdx}. ${status} ${op.nome} (${op.unit})\n`;
             globalIdx++;
@@ -1268,7 +1272,7 @@ async function processarMensagem(chatID, msg) {
                 const idsSet = new Set(idsDoGrupo);
                 novaSerie      = novaSerie.filter(s => !idsSet.has(s.ploomesId));
                 novosOpcionais = novosOpcionais.filter(o => !idsSet.has(o.ploomesId));
-                novosOpcionais.push({ ...itemEscolhido, qty: qtd });
+                novosOpcionais.push({ ...itemEscolhido, qty: qtd, fromConfig: true });
 
                 const proxIdx = idxGrupo + 1;
                 if (proxIdx < grupos.length) {
@@ -1317,7 +1321,7 @@ async function processarMensagem(chatID, msg) {
                 const idsSet = new Set(idsDoGrupo);
                 novaSerie      = novaSerie.filter(s => !idsSet.has(s.ploomesId));
                 novosOpcionais = novosOpcionais.filter(o => !idsSet.has(o.ploomesId));
-                novosOpcionais.push({ ...itemEscolhido, qty: grupoAtual.itemAtual?.qty ?? itemEscolhido.qty ?? 1 });
+                novosOpcionais.push({ ...itemEscolhido, qty: grupoAtual.itemAtual?.qty ?? itemEscolhido.qty ?? 1, fromConfig: true });
             }
 
             const proxIdx = idxGrupo + 1;
@@ -1338,7 +1342,7 @@ async function processarMensagem(chatID, msg) {
         case 'orc_serie': {
             if (up === 'OK') {
                 setEstado(chatID, { ...estado, status: 'orc_opcionais' });
-                return responder(chatID, getMenuOpcionaisNumerados(estado.produto, []));
+                return responder(chatID, getMenuOpcionaisNumerados(estado.produto, estado.opcionaisItems || []));
             }
             if (up.startsWith('REM ')) {
                 const idx = parseInt(up.replace('REM ', '').trim()) - 1;
