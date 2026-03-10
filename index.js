@@ -708,7 +708,7 @@ function montarPayloadProposta(e) {
         TemplateId: 120000720,
         CurrencyId: 1,
         Date: new Date().toISOString(),
-        Amount: subtotalBruto,
+        Amount: amountTotal,
         Discount: descontoTotal,
         OtherProperties: [
             { FieldKey: 'quote_74386954-2AF9-485F-80D5-FA4967F517D4', StringValue: dataEmissaoFormatada() },
