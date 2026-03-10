@@ -577,7 +577,8 @@ function _buildProdutoPayload({ produto, serieItems, opcionaisItems, quantidade,
 
     // IPI: aplica 3,25% para produtos CB (Carrocerias Boiadeiras); demais = 0
     const ipiPerc        = produto.code.startsWith('CB') ? 3.25 : 0;
-    const ipiRS          = parseFloat((calc.total * ipiPerc / 100).toFixed(2));
+    // IPI calculado sobre o valor unitário ORIGINAL (pré-desconto) × qty
+    const ipiRS          = parseFloat((calc.unitario * quantidade * ipiPerc / 100).toFixed(2));
     const totalComIPI    = parseFloat((calc.total + ipiRS).toFixed(2));
     const unitComDescIPI = parseFloat((calc.unitComDesc + ipiRS / quantidade).toFixed(2));
     // ICMS calculado sobre o SubTotal (unitário × qty, sem desconto)
@@ -686,7 +687,7 @@ function montarPayloadProposta(e) {
     const section = {
         Code: 0,
         CurrencyId: 1,
-        Total: amountTotal,
+        Total: subtotalBruto,
         OtherProperties: [
             { FieldKey: 'quote_section_0FBEF8A4-966D-493B-9086-A505E778FDD8', IntegerValue: todosProdutos.length },
             { FieldKey: 'quote_section_total',                                 DecimalValue: subtotalBruto  },
@@ -707,7 +708,7 @@ function montarPayloadProposta(e) {
         TemplateId: 120000720,
         CurrencyId: 1,
         Date: new Date().toISOString(),
-        Amount: amountTotal,
+        Amount: subtotalBruto,
         Discount: descontoTotal,
         OtherProperties: [
             { FieldKey: 'quote_74386954-2AF9-485F-80D5-FA4967F517D4', StringValue: dataEmissaoFormatada() },
